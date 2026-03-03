@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>KBS TV - Admin Mobile</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.17.1/firebase-database-compat.js"></script>
+
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; background: #0f172a; color: white; text-align: center; margin: 0; padding: 10px; touch-action: manipulation; }
+        
+        /* Ajuste responsivo para o Viewport da TV no celular */
+        .tv-viewport { 
+            width: 100%; 
+            max-width: 800px; 
+            aspect-ratio: 16 / 9; 
+            height: auto; 
+            background: #000; 
+            border: 3px solid #38bdf8; 
+            position: relative; 
+            margin: 10px auto; 
+            overflow: hidden; 
+            border-radius: 8px;
+            touch-action: none; /* Impede o scroll da página ao arrastar os itens */
+        }
+
+        .element { position: absolute; cursor: move; border: 2px solid #fff; background: rgba(255,255,255,0.1); display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: bold; text-transform: uppercase; user-select: none; box-sizing: border-box; }
+        
+        /* Aumentei o resizer para facilitar o toque com o dedo */
+        .resizer { width: 30px; height: 30px; background: rgba(255,255,255,0.8); position: absolute; right: 0; bottom: 0; cursor: nwse-resize; border-radius: 2px; z-index: 10; }
+        
+        #box-video { border-color: #38bdf8; color: #38bdf8; }
+        #box-vid-banner { border-color: #facc15; color: #facc15; }
+        #box-grade { border-color: #e11d48; color: #e11d48; }
+        .active { border: 3px solid #22c55e !important; box-shadow: 0 0 15px #22c55e; z-index: 100; }
+        
+        .card { background: #1e293b; padding: 15px; border-radius: 10px; border: 1px solid #334155; margin: 10px auto; width: 95%; max-width: 800px; text-align: left; box-sizing: border-box; }
+        .flex { display: flex; flex-wrap: wrap; gap: 8px; }
+        input, select, button { padding: 12px; border-radius: 6px; border: 1px solid #334155; background: #0f172a; color: white; font-size: 14px; }
+        button { cursor: pointer; font-weight: bold; transition: 0.2s; border: none; }
+        
+        .btn-salvar-mkt { background: #28a745; color: white; width: 100%; }
+        .btn-save-lay { background: #22c55e; color: white; flex: 1; min-width: 140px; }
+        .btn-rot { background: #a855f7; color: white; flex: 1; min-width: 140px; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 8px; border-bottom: 1px solid #334155; text-align: left; font-size: 12px; }
+        img.thumb { width: 50px; height: 30px; object-fit: cover; border-radius: 4px; }
+        .btn-del { background: #d9534f; padding: 5px 10px; }
+        .btn-edit { background: #007bff; padding: 5px 10px; }
+        h2 { font-size: 1.2rem; color: #38bdf8; margin: 10px 0; }
+    </style>
+</head>
+<body>
+
+    <h2>🚀 1. Ajuste Layout (Toque e Arraste)</h2>
+    <div class="tv-viewport" id="screen">
+        <div id="box-video" class="element" data-rot="0">PLAYER TV<div class="resizer"></div></div>
+        <div id="box-vid-banner" class="element" data-rot="0">BANNER VÍDEO<div class="resizer"></div></div>
+        <div id="box-grade" class="element" data-rot="0">GRADE ANÚNCIOS<div class="resizer"></div></div>
+    </div>
+
+    <div class="card">
+        <div class="flex" style="margin-bottom: 10px;">
+            <input type="text" id="url-video" placeholder="URL Vídeo Banner" style="flex: 1;">
+        </div>
+        <div class="flex">
+            <button class="btn-rot" onclick="rotate()">🔄 GIRAR 90°</button>
+            <button class="btn-save-lay" onclick="saveLayout()">💾 SALVAR TUDO</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3 id="titulo-form">➕ Programar Foto</h3>
+        <input type="hidden" id="edit-id">
+        <input type="text" id="url" placeholder="URL Imagem" style="width: 100%; margin-bottom: 10px;">
+        <div class="flex">
+            <select id="pos" style="flex: 1;"></select>
+            <input type="time" id="ini" value="08:00">
+            <input type="time" id="fim" value="18:00">
+        </div>
+        <div id="dias" style="margin: 15px 0; font-size: 14px; display: grid; grid-template-columns: repeat(4, 1fr);">
+            <label><input type="checkbox" value="1" checked> Seg</label>
+            <label><input type="checkbox" value="2" checked> Ter</label>
+            <label><input type="checkbox" value="3" checked> Qua</label>
+            <label><input type="checkbox" value="4" checked> Qui</label>
+            <label><input type="checkbox" value="5" checked> Sex</label>
+            <label><input type="checkbox" value="6" checked> Sáb</label>
+            <label><input type="checkbox" value="0" checked> Dom</label>
+        </div>
+        <button class="btn-salvar-mkt" id="btn-salvar" onclick="salvarMkt()">Adicionar à Grade</button>
+        <button id="btn-cancelar" onclick="limparForm()" style="display:none; background:#666; width: 100%; margin-top:5px;">Cancelar</button>
+    </div>
+
+    <div class="card" style="overflow-x: auto;">
+        <h3>🗂️ Anúncios Ativos</h3>
+        <table>
+            <thead><tr><th>Foto</th><th>Pos</th><th>Horário</th><th>Ações</th></tr></thead>
+            <tbody id="lista"></tbody>
+        </table>
+    </div>
+
+<script>
+    // FIREBASE CONFIGS (Mantidas originais)
+    const appLay = firebase.initializeApp({ 
+        apiKey: "AIzaSyDB_upDIT_fPCFvh9rcldaQu-SkbW1usFs",
+        authDomain: "totem-full-tv2.firebaseapp.com",
+        databaseURL: "https://totem-full-tv2-default-rtdb.firebaseio.com",
+        projectId: "totem-full-tv2",
+        storageBucket: "totem-full-tv2.firebasestorage.app",
+        messagingSenderId: "941616419614",
+        appId: "1:941616419614:web:de2b6a12584048d95eaf0f"
+    }, "layApp");
+    const dbLay = appLay.database();
+
+    const appMkt = firebase.initializeApp({
+        apiKey: "AIzaSyBh-dhSMEgVO0dPyPdE-JAtPb2LeKaq9og",
+        databaseURL: "https://marketing-19f3d-default-rtdb.firebaseio.com"
+    }, "mktApp");
+    const dbMkt = appMkt.database();
+
+    let selectedId = 'box-video';
+    let currentElement = null;
+    let isResizing = false;
+    let startX, startY, startW, startH, startL, startT;
+
+    const screen = document.getElementById('screen');
+
+    // Função para aplicar coordenadas considerando escala do celular
+    const applyCoords = (id, v) => {
+        const el = document.getElementById(id);
+        const rect = screen.getBoundingClientRect();
+        if (!v || !el) return;
+        el.style.left = (v.x * rect.width / 100) + "px";
+        el.style.top = (v.y * rect.height / 100) + "px";
+        el.style.width = (v.w * rect.width / 100) + "px";
+        el.style.height = (v.h * rect.height / 100) + "px";
+        el.style.transform = `rotate(${v.r || 0}deg)`;
+        el.setAttribute('data-rot', v.r || 0);
+        if(id === 'box-vid-banner' && v.url) document.getElementById('url-video').value = v.url;
+    };
+
+    dbLay.ref('layout_totem').on('value', (snap) => {
+        const d = snap.val();
+        if (d) {
+            applyCoords('box-video', d.video);
+            applyCoords('box-grade', d.grade);
+            applyCoords('box-vid-banner', d.vidBanner);
+        }
+    }, { onlyOnce: true });
+
+    // UNIFICAÇÃO MOUSE E TOUCH
+    const startAction = (e, el) => {
+        selectedId = el.id;
+        currentElement = el;
+        document.querySelectorAll('.element').forEach(item => item.classList.remove('active'));
+        el.classList.add('active');
+        
+        const touch = e.type === 'touchstart' ? e.touches[0] : e;
+        isResizing = e.target.classList.contains('resizer');
+        
+        startX = touch.clientX; startY = touch.clientY;
+        startW = el.offsetWidth; startH = el.offsetHeight;
+        startL = el.offsetLeft; startT = el.offsetTop;
+        
+        if(e.type === 'touchstart') e.stopPropagation();
+    };
+
+    const moveAction = (e) => {
+        if (!currentElement) return;
+        const touch = e.type === 'touchmove' ? e.touches[0] : e;
+        
+        if (isResizing) {
+            currentElement.style.width = Math.max(40, startW + (touch.clientX - startX)) + "px";
+            currentElement.style.height = Math.max(40, startH + (touch.clientY - startY)) + "px";
+        } else {
+            currentElement.style.left = (startL + (touch.clientX - startX)) + "px";
+            currentElement.style.top = (startT + (touch.clientY - startY)) + "px";
+        }
+        e.preventDefault();
+    };
+
+    const endAction = () => {
+        if(currentElement) { saveLayout(); currentElement = null; isResizing = false; }
+    };
+
+    document.querySelectorAll('.element').forEach(el => {
+        el.addEventListener('mousedown', (e) => startAction(e, el));
+        el.addEventListener('touchstart', (e) => startAction(e, el), {passive: false});
+    });
+
+    window.addEventListener('mousemove', moveAction);
+    window.addEventListener('touchmove', moveAction, {passive: false});
+    window.addEventListener('mouseup', endAction);
+    window.addEventListener('touchend', endAction);
+
+    window.rotate = () => {
+        const el = document.getElementById(selectedId);
+        let r = parseInt(el.getAttribute('data-rot') || 0);
+        r = (r + 90) % 360;
+        el.style.transform = `rotate(${r}deg)`;
+        el.setAttribute('data-rot', r);
+        saveLayout();
+    };
+
+    window.saveLayout = () => {
+        const rect = screen.getBoundingClientRect();
+        const getP = (id) => {
+            const e = document.getElementById(id);
+            return { 
+                x: (e.offsetLeft / rect.width) * 100, 
+                y: (e.offsetTop / rect.height) * 100, 
+                w: (e.offsetWidth / rect.width) * 100, 
+                h: (e.offsetHeight / rect.height) * 100, 
+                r: parseInt(e.getAttribute('data-rot') || 0) 
+            };
+        };
+        dbLay.ref('layout_totem').update({
+            video: getP('box-video'),
+            grade: getP('box-grade'),
+            vidBanner: { ...getP('box-vid-banner'), url: document.getElementById('url-video').value }
+        });
+    };
+
+    // Lógica Marketing (Igual ao original)
+    const selectPos = document.getElementById('pos');
+    for(let i=0; i<=16; i++) { 
+        const opt = i === 0 ? "⭐ GERAL" : "Quadrado "+i;
+        selectPos.innerHTML += `<option value="${i}">${opt}</option>`; 
+    }
+
+    window.salvarMkt = () => {
+        const id = document.getElementById('edit-id').value;
+        const url = document.getElementById('url').value;
+        const pos = document.getElementById('pos').value;
+        const start = document.getElementById('ini').value;
+        const end = document.getElementById('fim').value;
+        const days = Array.from(document.querySelectorAll('#dias input:checked')).map(cb => parseInt(cb.value));
+        if(!url) return alert("Link!");
+        const dados = { url, pos, start, end, days };
+        if(id) { dbMkt.ref('anuncios/' + id).set(dados).then(() => limparForm()); } 
+        else { dbMkt.ref('anuncios').push(dados); limparForm(); }
+    };
+
+    window.prepararEdicao = (id, url, pos, start, end, days) => {
+        document.getElementById('edit-id').value = id; document.getElementById('url').value = url;
+        document.getElementById('pos').value = pos; document.getElementById('ini').value = start;
+        document.getElementById('fim').value = end;
+        document.querySelectorAll('#dias input').forEach(cb => cb.checked = days.includes(parseInt(cb.value)));
+        document.getElementById('titulo-form').innerText = "📝 Editar";
+        document.getElementById('btn-salvar').innerText = "Atualizar";
+        document.getElementById('btn-cancelar').style.display = "block";
+    };
+
+    window.limparForm = () => {
+        document.getElementById('edit-id').value = ""; document.getElementById('url').value = "";
+        document.getElementById('titulo-form').innerText = "➕ Programar";
+        document.getElementById('btn-salvar').innerText = "Adicionar";
+        document.getElementById('btn-cancelar').style.display = "none";
+    };
+
+    dbMkt.ref('anuncios').on('value', snap => {
+        const lista = document.getElementById('lista'); lista.innerHTML = "";
+        snap.forEach(item => {
+            const d = item.val(); const key = item.key;
+            const labelPos = d.pos == "0" ? 'GERAL' : 'Q' + d.pos;
+            lista.innerHTML += `<tr><td><img class="thumb" src="${d.url}"></td><td>${labelPos}</td><td>${d.start}-${d.end}</td>
+                <td><button class="btn-edit" onclick='prepararEdicao("${key}", "${d.url}", "${d.pos}", "${d.start}", "${d.end}", ${JSON.stringify(d.days)})'>Ed</button>
+                <button class="btn-del" onclick="dbMkt.ref('anuncios/${key}').remove()">X</button></td></tr>`;
+        });
+    });
+</script>
+</body>
+</html>
